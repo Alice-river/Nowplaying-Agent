@@ -43,6 +43,8 @@ function sendDiscord() {
 }
 dcOn.addEventListener('change', sendDiscord);
 dcId.addEventListener('input', sendDiscord);
+const dcArt = document.getElementById('dc-art');
+dcArt.addEventListener('change', () => window.np.setDiscordArtwork(dcArt.checked));
 window.np.onDiscordStatus((label) => { dcStatus.textContent = `状態: ${label}`; });
 
 const rlOn = document.getElementById('rl-on');
@@ -96,6 +98,7 @@ window.np.getSettings().then((s) => {
   for (const box of desktopChecks) box.checked = s.desktop[box.dataset.app];
   dcOn.checked = s.discord;
   dcId.value = s.discordAppId;
+  dcArt.checked = s.discordArtwork;
   dcStatus.textContent = `状態: ${s.discordStatus}`;
   rlOn.checked = s.relay;
   ssOn.checked = s.skipSpotifyStats;

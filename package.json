@@ -5,7 +5,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node test/discord-test.js && node test/relay-config-test.js && node test/smtc-test.js && node test/control-test.js",
+    "test": "node test/discord-test.js && node test/artwork-test.js && node test/relay-config-test.js && node test/smtc-test.js && node test/control-test.js",
     "send": "node test/send.js",
     "dist": "electron-builder --win portable --publish never"
   },
@@ -29,6 +29,7 @@
       "main.js",
       "acrylic.js",
       "discord.js",
+      "artwork.js",
       "png.js",
       "wnp.js",
       "smtc.js",

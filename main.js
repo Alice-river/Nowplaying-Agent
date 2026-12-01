@@ -9,6 +9,7 @@ const { DiscordPresence } = require('./discord');
 const { APPS, SmtcSource, pickView } = require('./smtc');
 const { DEFAULT_SERVER_URL, normalizeServerUrl, displayAddress, statsExcluded } = require('./relay-config');
 const { Controller } = require('./control');
+const { ArtworkFinder } = require('./artwork');
 
 const PORT = Number(process.env.NP_PORT) || 37250;
 const DEBUG = process.env.NP_DEBUG === '1';
@@ -42,7 +43,9 @@ let settings = { x: null, y: null, clickThrough: false, transparency: 25, blur: 
   // サーバや Web からの操作も、オンにするまで受け付けない
   remoteControl: false,
   // オンにすると、Spotify の曲はサーバの統計に記録しない (別に履歴を取り込む場合など)
-  skipSpotifyStats: false };
+  skipSpotifyStats: false,
+  // オンにすると、Discord に出せる画像が無い曲は、Apple で検索する (曲名とアーティスト名が Apple へ送られる)
+  discordArtwork: false };
 const controller = new Controller({ log });
 let relayWin = null;
 let relayStatus = 'off';
@@ -66,6 +69,8 @@ const discord = new DiscordPresence({
   },
 });
 
+const artwork = new ArtworkFinder({ log, onFound: () => discord.update(discordSource()) });
+
 const sampleView = () => ({
   playing: true, state: 0, title: 'プレビュー', artist: '透過率の確認', album: '', source: 'NowPlaying',
   cover: '', position: 60, duration: 200, at: Date.now(),
@@ -79,6 +84,7 @@ function loadSettings() {
   settings.relay = settings.relay === true;
   settings.remoteControl = settings.remoteControl === true;
   settings.skipSpotifyStats = settings.skipSpotifyStats === true;
+  settings.discordArtwork = settings.discordArtwork === true;
   settings.serverUrl = normalizeServerUrl(settings.serverUrl) || DEFAULT_SERVER_URL;
 }
 
@@ -150,6 +156,13 @@ function pushState() {
 // Discord に出すのは、この PC の再生が優先。この PC に何も無くて、サーバへの送信がオンなら、
 // サーバが持つ状態 (別の PC の再生) を出す
 function discordSource() {
+  const state = discordChoice();
+  // 公開された URL の画像が無い曲 (デスクトップアプリなど) は、設定がオンなら調べた画像を使う
+  if (settings.discordArtwork && discord.ready && state.state !== 2 && !state.cover) state.cover = artwork.find(state);
+  return state;
+}
+
+function discordChoice() {
   const real = currentView();
   if (real || !relayEnabled() || !remoteState) return discordState(real);
   const s = remoteState;
@@ -399,7 +412,7 @@ ipcMain.handle('settings:get', () => ({
   autostart: app.isPackaged && app.getLoginItemSettings(loginItem() || {}).openAtLogin,
   canAutostart: app.isPackaged,
   desktop: Object.fromEntries(APPS.map((a) => [a.key, !!settings[a.key]])),
-  discord: settings.discord, discordAppId: settings.discordAppId,
+  discord: settings.discord, discordAppId: settings.discordAppId, discordArtwork: settings.discordArtwork,
   discordStatus: DISCORD_LABEL[discord.status] || discord.status,
   relay: settings.relay,
   serverAddress: displayAddress(settings.serverUrl),
@@ -422,6 +435,11 @@ ipcMain.on('settings:set-discord', (_event, { enabled, appId }) => {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveSettings, 300);
   discord.configure({ enabled: settings.discord, appId: settings.discordAppId });
+});
+ipcMain.on('settings:set-discord-artwork', (_event, on) => {
+  settings.discordArtwork = !!on;
+  saveSettings();
+  discord.update(discordSource());
 });
 ipcMain.on('settings:set-desktop', (_event, { key, on }) => {
   const source = desktop.find((d) => d.app.key === key);
