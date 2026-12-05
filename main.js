@@ -10,6 +10,7 @@ const { APPS, SmtcSource, pickView } = require('./smtc');
 const { DEFAULT_SERVER_URL, normalizeServerUrl, displayAddress, statsExcluded } = require('./relay-config');
 const { Controller } = require('./control');
 const { ArtworkFinder } = require('./artwork');
+const { MelonDsSource } = require('./melonds');
 
 const PORT = Number(process.env.NP_PORT) || 37250;
 const DEBUG = process.env.NP_DEBUG === '1';
@@ -45,7 +46,9 @@ let settings = { x: null, y: null, clickThrough: false, transparency: 25, blur: 
   // オンにすると、Spotify の曲はサーバの統計に記録しない (別に履歴を取り込む場合など)
   skipSpotifyStats: false,
   // オンにすると、Discord に出せる画像が無い曲は、Apple で検索する (曲名とアーティスト名が Apple へ送られる)
-  discordArtwork: false };
+  discordArtwork: false,
+  // melonDS で遊んでいるゲームを Discord に出す
+  melonds: true };
 const controller = new Controller({ log });
 let relayWin = null;
 let relayStatus = 'off';
@@ -68,6 +71,16 @@ const discord = new DiscordPresence({
     sendToSettings('discord-status', DISCORD_LABEL[status] || status);
   },
 });
+
+// 曲の表示と同時に出せるように、ゲームは別の接続で送る
+const gameDiscord = new DiscordPresence({ log });
+const melonds = new MelonDsSource({ log });
+melonds.on('change', () => gameDiscord.update(melonds.view()));
+function applyMelonDs() {
+  const on = settings.discord && settings.melonds;
+  gameDiscord.configure({ enabled: on, appId: settings.discordAppId });
+  if (on) melonds.start(); else melonds.stop();
+}
 
 const artwork = new ArtworkFinder({ log, onFound: () => discord.update(discordSource()) });
 
@@ -413,6 +426,7 @@ ipcMain.handle('settings:get', () => ({
   canAutostart: app.isPackaged,
   desktop: Object.fromEntries(APPS.map((a) => [a.key, !!settings[a.key]])),
   discord: settings.discord, discordAppId: settings.discordAppId, discordArtwork: settings.discordArtwork,
+  melonds: settings.melonds,
   discordStatus: DISCORD_LABEL[discord.status] || discord.status,
   relay: settings.relay,
   serverAddress: displayAddress(settings.serverUrl),
@@ -435,6 +449,12 @@ ipcMain.on('settings:set-discord', (_event, { enabled, appId }) => {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveSettings, 300);
   discord.configure({ enabled: settings.discord, appId: settings.discordAppId });
+  applyMelonDs();
+});
+ipcMain.on('settings:set-melonds', (_event, on) => {
+  settings.melonds = !!on;
+  saveSettings();
+  applyMelonDs();
 });
 ipcMain.on('settings:set-discord-artwork', (_event, on) => {
   settings.discordArtwork = !!on;
@@ -571,8 +591,9 @@ app.whenReady().then(() => {
   applyRelay();
   applyRemote();
   discord.configure({ enabled: settings.discord, appId: settings.discordAppId });
+  applyMelonDs();
   startServer();
 });
 
 app.on('window-all-closed', (e) => e.preventDefault());
-app.on('before-quit', () => { for (const source of desktop) source.stop(); discord.close(); controller.stop(); if (relayWin && !relayWin.isDestroyed()) relayWin.destroy(); });
+app.on('before-quit', () => { for (const source of desktop) source.stop(); discord.close(); melonds.stop(); gameDiscord.close(); controller.stop(); if (relayWin && !relayWin.isDestroyed()) relayWin.destroy(); });

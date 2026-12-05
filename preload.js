@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('np', {
   setDiscord: (enabled, appId) => ipcRenderer.send('settings:set-discord', { enabled: !!enabled, appId }),
   setDiscordArtwork: (on) => ipcRenderer.send('settings:set-discord-artwork', !!on),
   onDiscordStatus: (cb) => ipcRenderer.on('discord-status', (_event, label) => cb(label)),
+  setMelonDs: (on) => ipcRenderer.send('settings:set-melonds', !!on),
   setAutostart: (on) => ipcRenderer.send('settings:set-autostart', !!on),
   setDesktop: (key, on) => ipcRenderer.send('settings:set-desktop', { key: String(key), on: !!on }),
   setBlur: (on) => ipcRenderer.send('settings:set-blur', !!on),

@@ -147,8 +147,23 @@ class DiscordPresence {
     this.apply();
   }
 
+  // ゲーム (melonDS)。「ニンテンドーDS をプレイ中」の下に、ゲーム名と経過時間を出す
+  buildGame(state) {
+    const activity = {
+      type: 0,
+      details: field(state.title),
+      state: 'melonDS',
+      status_display_type: 2,
+      instance: false,
+      timestamps: { start: state.startedAt },
+    };
+    if (this.useName) activity.name = 'ニンテンドーDS';
+    return activity;
+  }
+
   build(state) {
     if (!state || state.state === 2 || !(state.title || state.artist)) return null;
+    if (state.kind === 'game') return this.buildGame(state);
     const playing = state.state === 0;
     const activity = {
       type: ACTIVITY_LISTENING,
@@ -199,9 +214,11 @@ class DiscordPresence {
 
   send(activity) {
     this.nonce += 1;
+    // ゲームは melonDS の pid で出して、曲の表示と別の枠にする。消すときも同じ pid を使う
+    if (activity) this.pid = (this.want && this.want.pid) || process.pid;
     this.pending.set(String(this.nonce), Boolean(activity && activity.name));
     this.sock.write(encode(OP.FRAME, {
-      cmd: 'SET_ACTIVITY', args: { pid: process.pid, activity }, nonce: String(this.nonce),
+      cmd: 'SET_ACTIVITY', args: { pid: this.pid || process.pid, activity }, nonce: String(this.nonce),
     }));
   }
 

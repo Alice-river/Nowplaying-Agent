@@ -29,6 +29,8 @@
       "main.js",
       "acrylic.js",
       "discord.js",
+      "melonds.js",
+      "melonds.ps1",
       "artwork.js",
       "png.js",
       "wnp.js",
@@ -48,6 +50,7 @@
     ],
     "asarUnpack": [
       "node_modules/koffi/**/*.node",
+      "melonds.ps1",
       "smtc.ps1",
       "control.ps1"
     ],
