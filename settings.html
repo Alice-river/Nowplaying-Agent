@@ -46,7 +46,27 @@
   <div class="scale"><span>濃い</span><span>透明</span></div>
   <label class="check"><input id="blur" type="checkbox" checked> 後ろをぼかす (すりガラス)</label>
   <p>オフにすると、後ろの文字がそのまま透けて見えます。変更はすぐ反映され、再生していないときは確認用の表示が出ます。</p>
+  <div class="row" style="margin-top:16px">
+    <label for="sc">表示倍率</label>
+    <output id="sv" for="sc">100%</output>
+  </div>
+  <input id="sc" type="range" min="50" max="300" step="5" value="100">
+  <div class="scale"><span>50%</span><span>300%</span></div>
+  <label class="check"><input id="hf" type="checkbox" checked> カーソルを重ねたら消す</label>
+  <p>ウィジェットの上にカーソルを乗せるとすっと消え、外すと戻ります。消えている間は、下の画面をそのまま操作できます。</p>
   <button id="reset" type="button">初期値に戻す</button>
+  <hr>
+  <h1>OBS に埋め込む</h1>
+  <label class="check" style="margin-top:0"><input id="obs-on" type="checkbox"> 埋め込み用の URL を使う</label>
+  <label class="field" for="obs-url">URL</label>
+  <div class="address">
+    <input id="obs-url" type="text" readonly spellcheck="false" placeholder="オンにすると表示されます">
+    <button id="obs-copy" type="button" disabled>コピー</button>
+  </div>
+  <p id="obs-error" class="error" role="alert"></p>
+  <p id="obs-size"></p>
+  <p>OBS の「ソース」の追加で「ブラウザ」を選び、この URL を貼ってください。幅と高さは上の値にします (表示倍率が反映されています)。背景は透明のまま映ります。この PC の中だけで開く URL で、ほかの PC や配信を見ている人からは開けません。URL の末尾の長い文字が合言葉です。画面に映したり人に見せたりしたときは、作り直してください。</p>
+  <button id="obs-renew" type="button" disabled>URL を作り直す</button>
   <hr>
   <h1>Discord</h1>
   <label class="check"><input id="dc-on" type="checkbox" checked> 「再生中」に表示する</label>

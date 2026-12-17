@@ -19,12 +19,47 @@ auto.addEventListener('change', () => window.np.setAutostart(auto.checked));
 
 blur.addEventListener('change', () => window.np.setBlur(blur.checked));
 
+const sc = document.getElementById('sc');
+const sv = document.getElementById('sv');
+const hf = document.getElementById('hf');
+const showScale = (value) => { sc.value = String(value); sv.textContent = `${value}%`; };
+sc.addEventListener('input', () => {
+  sv.textContent = `${sc.value}%`;
+  window.np.setScale(Number(sc.value));
+});
+hf.addEventListener('change', () => window.np.setHoverFade(hf.checked));
+
 document.getElementById('reset').addEventListener('click', () => {
   show(DEFAULT);
   blur.checked = true;
+  showScale(100);
+  hf.checked = true;
   window.np.setTransparency(DEFAULT);
   window.np.setBlur(true);
+  window.np.setScale(100);
+  window.np.setHoverFade(true);
 });
+
+const obsOn = document.getElementById('obs-on');
+const obsUrl = document.getElementById('obs-url');
+const obsCopy = document.getElementById('obs-copy');
+const obsRenew = document.getElementById('obs-renew');
+const obsError = document.getElementById('obs-error');
+const obsSize = document.getElementById('obs-size');
+function showObs(info) {
+  obsOn.checked = info.on;
+  obsUrl.value = info.url;
+  obsCopy.disabled = obsRenew.disabled = !info.url;
+  obsError.textContent = info.error;
+  obsSize.textContent = info.url ? `ブラウザソースの幅: ${info.width}、高さ: ${info.height}` : '';
+}
+obsOn.addEventListener('change', async () => showObs(await window.np.setObs(obsOn.checked)));
+obsRenew.addEventListener('click', async () => showObs(await window.np.renewObs()));
+obsCopy.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(obsUrl.value); obsCopy.textContent = 'コピーしました'; } catch { obsUrl.select(); obsCopy.textContent = '選択しました'; }
+  setTimeout(() => { obsCopy.textContent = 'コピー'; }, 1500);
+});
+window.np.onObsUrl(showObs);
 
 // data-app は smtc.js の APPS の key
 const desktopChecks = document.querySelectorAll('input[data-app]');
@@ -94,6 +129,9 @@ window.np.onRelayEnabled((on) => { rcOn.disabled = !on; });
 
 window.np.getSettings().then((s) => {
   show(s.transparency);
+  showScale(s.scale);
+  hf.checked = s.hoverFade;
+  showObs(s.obs);
   blur.checked = s.blur;
   auto.checked = s.autostart;
   auto.disabled = !s.canAutostart; // 開発中 (exe でないとき) は変えられない

@@ -11,12 +11,15 @@ const { DEFAULT_SERVER_URL, normalizeServerUrl, displayAddress, statsExcluded } 
 const { Controller } = require('./control');
 const { ArtworkFinder } = require('./artwork');
 const { MelonDsSource } = require('./melonds');
+const { ObsServer, newToken, validToken } = require('./obs');
 
 const PORT = Number(process.env.NP_PORT) || 37250;
 const DEBUG = process.env.NP_DEBUG === '1';
 const HIDE_DELAY_MS = 10_000;
 const SIZE = { width: 360, height: 96 };
 const MARGIN = 16;
+// OBS のブラウザソース用。127.0.0.1 だけで待ち受ける
+const OBS_PORT = Number(process.env.NP_OBS_PORT) || 37251;
 
 const log = (...args) => { if (DEBUG) console.log('[np]', ...args); };
 
@@ -54,7 +57,13 @@ let settings = { x: null, y: null, clickThrough: false, transparency: 25, blur: 
   // オンにすると、Discord に出せる画像が無い曲は、Apple で検索する (曲名とアーティスト名が Apple へ送られる)
   discordArtwork: false,
   // melonDS で遊んでいるゲームを Discord に出す
-  melonds: true };
+  melonds: true,
+  // カーソルをウィジェットに重ねると、すっと消えて、外すと戻る
+  hoverFade: true,
+  // ウィジェット全体の表示倍率 (%)
+  scale: 100,
+  // OBS 用の埋め込みページ。オンにするまで待ち受けない。URL の合言葉は初回に作る
+  obs: false, obsToken: '' };
 const controller = new Controller({ log });
 let relayWin = null;
 let relayStatus = 'off';
@@ -63,6 +72,10 @@ let lastRelayKey = '';
 let lastRelayAt = 0;
 let lastRelayCover = '';
 
+const clampScale = (v) => Math.min(300, Math.max(50, Math.round(Number(v)) || 100));
+const scaledSize = () => ({
+  width: Math.round(SIZE.width * settings.scale / 100), height: Math.round(SIZE.height * settings.scale / 100),
+});
 const clampPercent = (v) => Math.min(100, Math.max(0, Math.round(Number(v)) || 0));
 // 透過率が高いほど、暗い色の重ねを薄くする
 const tintAlpha = () => Number((1 - settings.transparency / 100).toFixed(2));
@@ -95,6 +108,25 @@ const sampleView = () => ({
   cover: '', position: 60, duration: 200, at: Date.now(),
 });
 
+// ---- OBS 用の埋め込みページ ----
+const obs = new ObsServer({ dir: __dirname, getView: () => currentView(), getTint: tintAlpha, log });
+let obsError = '';
+const obsUrl = () => (obs.running ? `http://127.0.0.1:${OBS_PORT}/obs/${settings.obsToken}/` : '');
+function obsInfo() {
+  const f = settings.scale / 100;
+  return {
+    on: settings.obs, url: obsUrl(), error: obsError,
+    width: Math.round(SIZE.width * f), height: Math.round(SIZE.height * f), scale: f,
+  };
+}
+async function applyObs() {
+  obsError = '';
+  if (!settings.obs) { obs.stop(); return; }
+  try { await obs.start(OBS_PORT, settings.obsToken); } catch (e) {
+    obsError = e.code === 'EADDRINUSE' ? `ポート ${OBS_PORT} がほかのアプリに使われています` : e.message;
+  }
+}
+
 const settingsFile = () => path.join(app.getPath('userData'), 'settings.json');
 
 function loadSettings() {
@@ -104,6 +136,11 @@ function loadSettings() {
   settings.remoteControl = settings.remoteControl === true;
   settings.skipSpotifyStats = settings.skipSpotifyStats === true;
   settings.discordArtwork = settings.discordArtwork === true;
+  settings.hoverFade = settings.hoverFade !== false;
+  settings.scale = clampScale(settings.scale);
+  settings.obs = settings.obs === true;
+  // 合言葉は初回に作って保存する (起動のたびに変わると、OBS の URL が使えなくなる)
+  if (!validToken(settings.obsToken)) { settings.obsToken = newToken(); queueMicrotask(saveSettings); }
   settings.serverUrl = normalizeServerUrl(settings.serverUrl) || DEFAULT_SERVER_URL;
 }
 
@@ -116,7 +153,7 @@ function saveSettings() {
 
 function defaultPosition() {
   const wa = screen.getPrimaryDisplay().workArea;
-  return { x: wa.x + wa.width - SIZE.width - MARGIN, y: wa.y + MARGIN };
+  return { x: wa.x + wa.width - scaledSize().width - MARGIN, y: wa.y + MARGIN };
 }
 
 // 保存した位置が、今のどの画面にも入っていなければ右上に戻す
@@ -129,10 +166,59 @@ function startPosition() {
   return inside ? { x: settings.x, y: settings.y } : defaultPosition();
 }
 
+// ---- 表示倍率 ----
+// 大きさを変えたとき、画面からはみ出さないように位置を直す
+function applyScale() {
+  if (!win || win.isDestroyed()) return;
+  const size = scaledSize();
+  const [x, y] = win.getPosition();
+  const area = screen.getDisplayMatching({ x, y, ...size }).workArea;
+  win.setBounds({
+    x: Math.max(area.x, Math.min(x, area.x + area.width - size.width)),
+    y: Math.max(area.y, Math.min(y, area.y + area.height - size.height)),
+    ...size,
+  });
+  win.webContents.setZoomFactor(settings.scale / 100);
+  if (obsUrl()) sendToSettings('obs-url', obsInfo());
+}
+
+// ---- カーソルを重ねたら消す ----
+let fadeLevel = 1;
+let fadeTarget = 1;
+let fadeTimer = null;
+function fadeTo(target) {
+  fadeTarget = target;
+  if (fadeTimer || fadeLevel === target) return;
+  fadeTimer = setInterval(() => {
+    if (!win || win.isDestroyed()) { clearInterval(fadeTimer); fadeTimer = null; return; }
+    const step = 0.12;
+    fadeLevel = fadeTarget > fadeLevel ? Math.min(fadeTarget, fadeLevel + step) : Math.max(fadeTarget, fadeLevel - step);
+    win.setOpacity(Number(fadeLevel.toFixed(2)));
+    if (fadeLevel === fadeTarget) { clearInterval(fadeTimer); fadeTimer = null; }
+  }, 16);
+}
+
+let faded = false;
+function updateHover() {
+  if (!win || win.isDestroyed()) return;
+  let over = false;
+  if (settings.hoverFade && win.isVisible()) {
+    const p = screen.getCursorScreenPoint();
+    const b = win.getBounds();
+    over = p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height;
+  }
+  fadeTo(over ? 0 : 1);
+  // 消えている間は、下にある画面を操作できるよう、クリックも通す
+  if (over !== faded) {
+    faded = over;
+    win.setIgnoreMouseEvents(over || settings.clickThrough, { forward: true });
+  }
+}
+
 function createWindow() {
   const pos = startPosition();
   win = new BrowserWindow({
-    ...SIZE, x: pos.x, y: pos.y, show: false,
+    ...scaledSize(), x: pos.x, y: pos.y, show: false,
     frame: false, resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
     skipTaskbar: true, alwaysOnTop: true, hasShadow: true, focusable: false,
     transparent: true, roundedCorners: true, backgroundColor: '#00000000',
@@ -159,6 +245,7 @@ function pushConfig() {
   if (!win || win.isDestroyed()) return;
   // ぼかしはウィンドウの後ろに、色の濃さ (不透明度) は画面側の半透明の色でかける
   if (settings.blur) setAcrylic(win); else clearAcrylic(win);
+  win.webContents.setZoomFactor(settings.scale / 100);
   win.webContents.send('config', { tint: tintAlpha() });
 }
 
@@ -168,6 +255,7 @@ function pushState() {
   const view = real || (previewOn ? sampleView() : null);
   if (view) win.webContents.send('state', view);
   applyVisibility(view);
+  obs.publish();
   relayPublish(real, false);
   discord.update(discordSource());
 }
@@ -433,6 +521,7 @@ ipcMain.handle('settings:get', () => ({
   desktop: Object.fromEntries(APPS.map((a) => [a.key, !!settings[a.key]])),
   discord: settings.discord, discordAppId: settings.discordAppId, discordArtwork: settings.discordArtwork,
   melonds: settings.melonds,
+  hoverFade: settings.hoverFade, scale: settings.scale, obs: obsInfo(),
   discordStatus: DISCORD_LABEL[discord.status] || discord.status,
   relay: settings.relay,
   serverAddress: displayAddress(settings.serverUrl),
@@ -484,9 +573,36 @@ ipcMain.on('settings:set-blur', (_event, on) => {
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveSettings, 300);
 });
+ipcMain.on('settings:set-hover-fade', (_event, on) => {
+  settings.hoverFade = !!on;
+  updateHover();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveSettings, 300);
+});
+ipcMain.on('settings:set-scale', (_event, value) => {
+  settings.scale = clampScale(value);
+  applyScale();
+  obs.publish();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveSettings, 300);
+});
+ipcMain.handle('settings:set-obs', async (_event, on) => {
+  settings.obs = !!on;
+  await applyObs();
+  saveSettings();
+  return obsInfo();
+});
+// URL が人に知られたときのために、合言葉を作り直せるようにする
+ipcMain.handle('settings:renew-obs', async () => {
+  settings.obsToken = newToken();
+  await applyObs();
+  saveSettings();
+  return obsInfo();
+});
 ipcMain.on('settings:set-transparency', (_event, value) => {
   settings.transparency = clampPercent(value);
   pushConfig();
+  obs.publish();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(saveSettings, 300);
 });
@@ -592,6 +708,8 @@ app.whenReady().then(() => {
   }
   // あとから出た最前面ウィンドウに隠されないよう、ときどき一番上へ戻す
   setInterval(() => { if (win && !win.isDestroyed() && win.isVisible()) win.moveTop(); }, 3000);
+  setInterval(updateHover, 100);
+  applyObs();
   // 再生位置は動き続けるので、変化がなくても 5 秒ごとに渡す
   setInterval(() => { relayPublish(currentView(), true); discord.update(discordSource()); }, 5000);
   applyRelay();
@@ -602,4 +720,4 @@ app.whenReady().then(() => {
 });
 
 app.on('window-all-closed', (e) => e.preventDefault());
-app.on('before-quit', () => { for (const source of desktop) source.stop(); discord.close(); melonds.stop(); gameDiscord.close(); controller.stop(); if (relayWin && !relayWin.isDestroyed()) relayWin.destroy(); });
+app.on('before-quit', () => { obs.stop(); for (const source of desktop) source.stop(); discord.close(); melonds.stop(); gameDiscord.close(); controller.stop(); if (relayWin && !relayWin.isDestroyed()) relayWin.destroy(); });

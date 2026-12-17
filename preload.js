@@ -17,5 +17,10 @@ contextBridge.exposeInMainWorld('np', {
   setRemote: (on) => ipcRenderer.send('settings:set-remote', !!on),
   setSkipSpotify: (on) => ipcRenderer.send('settings:set-skip-spotify', !!on),
   onRemoteEnabled: (cb) => ipcRenderer.on('remote-enabled', (_event, on) => cb(on)),
+  setHoverFade: (on) => ipcRenderer.send('settings:set-hover-fade', !!on),
+  setScale: (value) => ipcRenderer.send('settings:set-scale', value),
+  setObs: (on) => ipcRenderer.invoke('settings:set-obs', !!on),
+  renewObs: () => ipcRenderer.invoke('settings:renew-obs'),
+  onObsUrl: (cb) => ipcRenderer.on('obs-url', (_event, info) => cb(info)),
   setTransparency: (value) => ipcRenderer.send('settings:set-transparency', value),
 });
