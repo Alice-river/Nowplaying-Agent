@@ -25,6 +25,12 @@ if (process.env.NP_USERDATA) app.setPath('userData', process.env.NP_USERDATA);
 
 if (!app.requestSingleInstanceLock()) app.quit();
 
+// 全画面のゲームの上に出しても、ゲームの全画面を解除させない:
+// 実験 (Rainbow Six Siege) で、GPU を使わない描画だと透明やすりガラスも含めて前面に出た。
+// フォーカスを受け取る窓にすると全画面が解除されるおそれがあるので、窓は受け取らない設定にする
+// (操作を受け付けるクリックは使える。キー入力は受け取らないが、このウィジェットは使わない)。
+if (process.env.NP_GPU !== '1') app.disableHardwareAcceleration();
+
 const wnp = new Wnp();
 const desktop = APPS.map((a) => new SmtcSource(a, { log }));
 // デスクトップアプリ (SMTC) と Web (WebNowPlaying) のどれを出すかは pickView が決める
@@ -128,7 +134,7 @@ function createWindow() {
   win = new BrowserWindow({
     ...SIZE, x: pos.x, y: pos.y, show: false,
     frame: false, resizable: false, maximizable: false, minimizable: false, fullscreenable: false,
-    skipTaskbar: true, alwaysOnTop: true, hasShadow: true,
+    skipTaskbar: true, alwaysOnTop: true, hasShadow: true, focusable: false,
     transparent: true, roundedCorners: true, backgroundColor: '#00000000',
     title: 'NowPlaying',
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, sandbox: true },
